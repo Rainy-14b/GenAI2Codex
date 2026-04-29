@@ -35,7 +35,11 @@ class OpenAIServingResponses(OpenAIServingBase):
                 continue
             tool_type = tool.get("type")
             if tool_type != "function":
-                logger.info("Ignoring unsupported Responses tool type=%s payload=%s", tool_type, safe_json(tool))
+                logger.info(
+                    "Ignoring unsupported Responses tool type=%s payload=%s",
+                    tool_type,
+                    safe_json(tool),
+                )
                 continue
 
             # Support both Responses-style {"type":"function","name":...}
@@ -51,7 +55,9 @@ class OpenAIServingResponses(OpenAIServingBase):
                 parameters = tool.get("parameters", {})
 
             if not isinstance(name, str) or not name:
-                logger.info("Skipping malformed function tool payload=%s", safe_json(tool))
+                logger.info(
+                    "Skipping malformed function tool payload=%s", safe_json(tool)
+                )
                 continue
 
             converted.append(
@@ -60,15 +66,21 @@ class OpenAIServingResponses(OpenAIServingBase):
                     "function": {
                         "name": name,
                         "description": description,
-                        "parameters": parameters if isinstance(parameters, dict) else {},
+                        "parameters": parameters
+                        if isinstance(parameters, dict)
+                        else {},
                     },
                 }
             )
         return converted or None
 
-    def _build_request_messages(self, request: ResponsesRequest) -> list[dict[str, str]]:
+    def _build_request_messages(
+        self, request: ResponsesRequest
+    ) -> list[dict[str, str]]:
         history = self.load_response_history(request.previous_response_id)
-        normalized = normalize_response_input(request.input, instructions=request.instructions)
+        normalized = normalize_response_input(
+            request.input, instructions=request.instructions
+        )
         prompt_messages = normalized_messages_to_prompt_messages(normalized)
         messages = [*history, *prompt_messages]
         logger.debug(
@@ -90,7 +102,9 @@ class OpenAIServingResponses(OpenAIServingBase):
             safe_json(request.tool_choice),
         )
         messages = self._build_request_messages(request)
-        prompt_result = self.build_prompt_result(messages=messages, tool_choice=request.tool_choice)
+        prompt_result = self.build_prompt_result(
+            messages=messages, tool_choice=request.tool_choice
+        )
         result = self.generate_text(
             model_name=request.model,
             messages=prompt_result.messages,
@@ -99,7 +113,11 @@ class OpenAIServingResponses(OpenAIServingBase):
             tool_choice_constraints=prompt_result.tool_choice_constraints,
         )
         action = result.action
-        if action.type == "tool_call" and action.tool_name and action.arguments is not None:
+        if (
+            action.type == "tool_call"
+            and action.tool_name
+            and action.arguments is not None
+        ):
             tool_call = ResponseFunctionToolCall(
                 name=action.tool_name,
                 arguments=dump_tool_arguments(action.arguments),
@@ -125,7 +143,10 @@ class OpenAIServingResponses(OpenAIServingBase):
                 "total_tokens": result.usage["total_tokens"],
             },
         )
-        stored_messages = [*prompt_result.messages, assistant_action_to_history_message(action)]
+        stored_messages = [
+            *prompt_result.messages,
+            assistant_action_to_history_message(action),
+        ]
         self.store_response_history(response.id, stored_messages)
         self.store_response(response)
         logger.info(
@@ -135,14 +156,32 @@ class OpenAIServingResponses(OpenAIServingBase):
             response.output[0].type if response.output else "unknown",
             len(response.output_text),
         )
-        logger.debug("Responses payload: %s", safe_json(response.model_dump(mode="json"), limit=5000))
+        logger.debug(
+            "Responses payload: %s",
+            safe_json(response.model_dump(mode="json"), limit=5000),
+        )
         return response
 
     def stream_response(self, request: ResponsesRequest) -> Iterator[str]:
-        response = self.create_response(request)
+        try:
+            response = self.create_response(request)
+        except Exception as exc:
+            logger.exception("Streaming response failed before first event")
+            error_event = {
+                "type": "error",
+                "error": {
+                    "type": "server_error",
+                    "message": str(exc),
+                },
+            }
+            yield f"data: {json.dumps(error_event, ensure_ascii=False)}\n\n"
+            yield "data: [DONE]\n\n"
+            return
         response_id = response.id
         created_at = int(time.time())
-        logger.info("Streaming response start id=%s model=%s", response_id, request.model)
+        logger.info(
+            "Streaming response start id=%s model=%s", response_id, request.model
+        )
 
         created_event = {
             "type": "response.created",
@@ -240,7 +279,9 @@ class OpenAIServingResponses(OpenAIServingBase):
         if payload is None:
             logger.warning("Retrieve response miss id=%s", response_id)
             return None
-        logger.info("Retrieve response hit id=%s status=%s", response_id, payload.get("status"))
+        logger.info(
+            "Retrieve response hit id=%s status=%s", response_id, payload.get("status")
+        )
         return ResponsesResponse.model_validate(payload)
 
     def cancel_response(self, response_id: str) -> ResponsesResponse | None:

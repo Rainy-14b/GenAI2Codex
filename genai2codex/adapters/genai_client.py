@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
-from typing import Iterator
+from pathlib import Path
+from typing import Any, Iterator
 
 import requests
 
@@ -14,6 +16,62 @@ from genai2codex.logging_utils import get_logger, safe_json
 
 GENAI_URL = "https://genai.shanghaitech.edu.cn/htk/chat/start/chat"
 logger = get_logger(__name__)
+
+_DANGEROUS_ANGLE_PIPE_TOKEN_RE = re.compile(r"<\|([^|\n]{1,20})\|>")
+_DANGEROUS_ANGLE_PIPE_TOKEN_MAP = {
+    "endoftext": "<endoftext>",
+    "endofprompt": "<endofprompt>",
+}
+
+
+def _sanitize_genai_text(text: str) -> str:
+    sanitized = text
+
+    def replace_angle_pipe(match: re.Match[str]) -> str:
+        inner = match.group(1)
+        lowered = inner.lower()
+        replacement = _DANGEROUS_ANGLE_PIPE_TOKEN_MAP.get(lowered)
+        if replacement is not None:
+            return replacement
+        return match.group(0)
+
+    sanitized = _DANGEROUS_ANGLE_PIPE_TOKEN_RE.sub(replace_angle_pipe, sanitized)
+
+    trimmed = sanitized.strip()
+    if trimmed.startswith("[") and trimmed.endswith("]"):
+        sanitized = sanitized + "."
+
+    return sanitized
+
+
+def _sanitize_genai_messages(
+    messages: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    sanitized_messages: list[dict[str, Any]] = []
+    for message in messages:
+        content = message.get("content")
+        if isinstance(content, str):
+            sanitized_messages.append(
+                {
+                    **message,
+                    "content": _sanitize_genai_text(content),
+                }
+            )
+        else:
+            sanitized_messages.append(message)
+    return sanitized_messages
+
+
+def _dump_debug_file(name: str, payload: dict[str, Any]) -> None:
+    try:
+        temp_dir = Path.cwd() / "temp"
+        temp_dir.mkdir(parents=True, exist_ok=True)
+        (temp_dir / name).write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    except Exception:
+        logger.exception("Failed to write debug dump: %s", name)
 
 
 @dataclass
@@ -54,7 +112,10 @@ class GenAIClient:
             "sec-ch-ua-platform": '"Windows"',
         }
 
-    def _build_payload(self, model: str, messages: list[dict], max_tokens: int) -> dict:
+    def _build_payload(
+        self, model: str, messages: list[dict[str, Any]], max_tokens: int
+    ) -> dict[str, Any]:
+        messages = _sanitize_genai_messages(messages)
         spec = resolve_model(model)
         chat_info = ""
         for message in reversed(messages):
@@ -77,10 +138,13 @@ class GenAIClient:
         self,
         *,
         model: str,
-        messages: list[dict],
+        messages: list[dict[str, Any]],
         max_tokens: int = 4096,
     ) -> Iterator[GenAIEvent]:
-        payload = self._build_payload(model=model, messages=messages, max_tokens=max_tokens)
+        payload = self._build_payload(
+            model=model, messages=messages, max_tokens=max_tokens
+        )
+        _dump_debug_file("last_genai_payload.json", payload)
         logger.debug(
             "GenAI upstream request: model=%s max_tokens=%s payload=%s",
             model,
@@ -119,6 +183,19 @@ class GenAIClient:
                 data = json.loads(decoded)
             except json.JSONDecodeError:
                 continue
+
+            if isinstance(data, dict) and data.get("errMsg"):
+                error_message = str(data.get("errMsg"))
+                error_code = data.get("code")
+                if error_code is not None:
+                    error_message = (
+                        f"GenAI upstream error {error_code}: {error_message}"
+                    )
+                else:
+                    error_message = f"GenAI upstream error: {error_message}"
+                logger.warning("GenAI upstream SSE error event: %s", error_message)
+                yield GenAIEvent(type="error", error=error_message)
+                return
 
             if "choices" not in data or not data["choices"]:
                 continue
@@ -164,9 +241,13 @@ class GenAIClient:
             )
             yield GenAIEvent(type="done")
 
-    def complete_text(self, *, model: str, messages: list[dict], max_tokens: int = 4096) -> str:
+    def complete_text(
+        self, *, model: str, messages: list[dict[str, Any]], max_tokens: int = 4096
+    ) -> str:
         parts: list[str] = []
-        for event in self.stream_events(model=model, messages=messages, max_tokens=max_tokens):
+        for event in self.stream_events(
+            model=model, messages=messages, max_tokens=max_tokens
+        ):
             if event.type == "error":
                 raise RuntimeError(event.error or "Unknown GenAI upstream error")
             if event.content:

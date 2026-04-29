@@ -113,6 +113,16 @@ refresh_interval_ms = 300000
 ```
 ---
 
+### ⚠️ 数据修正与反馈
+
+为避免 GenAI 平台在处理特定文本时服务异常，本适配器会自动执行以下转换：
+* **裸方括号**：`[...]` $\rightarrow$ `[...].`
+* **特殊 Token**：`<|endoftext|>`$\rightarrow$`<endoftext>`, `<|endofprompt|>`$\rightarrow$`<endofprompt>`
+
+**遇到其他错误？** 若发现新的字符导致服务异常，欢迎[提交 Issue](https://github.com/Rainy-14b/GenAI2Codex/issues)反馈
+
+---
+
 ## 🙏 鸣谢
 
 本项目的 GenAI API 接入深度参考了 [GenAI2OpenAI](https://github.com/ShanghaitechGeekPie/GenAI2OpenAI) 项目。
