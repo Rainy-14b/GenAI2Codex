@@ -4,7 +4,7 @@
 [![Python: 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![Powered by uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 
-**GenAI2Codex** 是一个专门为 ShanghaiTech GenAI 平台设计的本地协议转换适配器。它将校内网页端模型封装为标准的 OpenAI 兼容接口，旨在助力开发者在 **Codex** 等主流 Agent 环境中无缝调用旗舰模型。
+**GenAI2Codex** 是一个专门为 [ShanghaiTech GenAI 对话平台](https://genai.shanghaitech.edu.cn/dialogue) 设计的本地协议转换适配器。它将校内网页端模型封装为标准的 OpenAI 兼容接口，旨在助力开发者在 **Codex** 等主流 Agent 环境中无缝调用旗舰模型。
 
 ---
 
@@ -134,10 +134,8 @@ refresh_interval_ms = 300000
 
 ## ⚠️ 免责声明
 
-1. 本项目仅供技术交流与学术研究使用。
-2. 用户需遵守 GenAI 平台相关规定。
-3. 本工具仅作为协议转换中转，不存储任何用户对话隐私数据。
-4. 使用本项目产生的任何后果由使用者自行承担，开发者不为您承担任何责任。
+- 本项目仅供技术交流与学术研究使用。
+- 使用本项目产生的任何后果由使用者自行承担。
 
 
 
